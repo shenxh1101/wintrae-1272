@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Camera,
   AlertCircle,
+  AlertTriangle,
   ChevronRight,
   Send,
   Home,
@@ -29,6 +30,7 @@ import {
   ROOM_TYPE_LABEL,
   ROOM_TYPE_PRICE,
   ORDER_STATUS_LABEL,
+  TASK_TYPE_LABEL,
   type Order,
   type OrderStatus,
   type RoomType,
@@ -43,6 +45,19 @@ const statusFilters: { value: OrderStatus | 'all'; label: string }[] = [
   { value: 'completed', label: '已完成' },
   { value: 'cancelled', label: '已取消' },
 ];
+
+interface FormErrors {
+  petName?: string;
+  breed?: string;
+  ownerName?: string;
+  ownerPhone?: string;
+  existingPetId?: string;
+  roomId?: string;
+  checkIn?: string;
+  checkOut?: string;
+  pickupAddress?: string;
+  dropoffAddress?: string;
+}
 
 export const OrderList = () => {
   const navigate = useNavigate();
@@ -62,6 +77,7 @@ export const OrderList = () => {
     addOwner,
     addPet,
     addMessage,
+    checkInOrder,
   } = useAppStore();
 
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'all'>('all');
@@ -69,6 +85,7 @@ export const OrderList = () => {
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [messageText, setMessageText] = useState('');
+  const [formErrors, setFormErrors] = useState<FormErrors>({});
 
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
@@ -148,7 +165,57 @@ export const OrderList = () => {
     (r) => r.type === formData.roomType && (r.status === 'available' || r.id === formData.roomId)
   );
 
+  const validateForm = (): FormErrors => {
+    const errors: FormErrors = {};
+
+    if (formData.isNewPet) {
+      if (!formData.petName.trim()) errors.petName = '请填写宠物名字';
+      if (!formData.breed.trim()) errors.breed = '请填写宠物品种';
+      if (!formData.ownerName.trim()) errors.ownerName = '请填写主人姓名';
+      if (!formData.ownerPhone.trim()) {
+        errors.ownerPhone = '请填写联系电话';
+      } else if (!/^1[3-9]\d{9}$/.test(formData.ownerPhone.trim())) {
+        errors.ownerPhone = '请输入正确的11位手机号';
+      }
+    } else {
+      if (!formData.existingPetId) errors.existingPetId = '请选择一只宠物';
+    }
+
+    const selectedRoom = formData.roomId
+      ? rooms.find((r) => r.id === formData.roomId)
+      : availableRooms[0];
+    if (!selectedRoom) errors.roomId = '该房型暂无可用房间，请选择其他房型';
+
+    if (!formData.checkIn) {
+      errors.checkIn = '请选择入住时间';
+    } else if (!formData.checkOut) {
+      errors.checkOut = '请选择离店时间';
+    } else if (new Date(formData.checkOut) <= new Date(formData.checkIn)) {
+      errors.checkOut = '离店时间必须晚于入住时间';
+    }
+
+    if (formData.needPickup && !formData.pickupAddress.trim()) {
+      errors.pickupAddress = '选择了接宠服务，请填写接宠地址';
+    }
+    if (formData.needDropoff && !formData.dropoffAddress.trim()) {
+      errors.dropoffAddress = '选择了送宠服务，请填写送宠地址';
+    }
+
+    return errors;
+  };
+
   const handleCreateOrder = () => {
+    const errors = validateForm();
+    setFormErrors(errors);
+
+    if (Object.keys(errors).length > 0) {
+      const firstError = Object.values(errors)[0];
+      if (firstError) {
+        alert(firstError);
+      }
+      return;
+    }
+
     let ownerId = '';
     let petId = '';
 
@@ -185,10 +252,7 @@ export const OrderList = () => {
       ? rooms.find((r) => r.id === formData.roomId)
       : availableRooms[0];
 
-    if (!selectedRoom) {
-      alert('该房型暂无可用房间');
-      return;
-    }
+    if (!selectedRoom) return;
 
     addOrder({
       petId,
@@ -208,6 +272,7 @@ export const OrderList = () => {
 
     setCreateModalOpen(false);
     resetForm();
+    setFormErrors({});
   };
 
   const resetForm = () => {
@@ -529,23 +594,46 @@ export const OrderList = () => {
                   </h5>
                   <div className="space-y-2">
                     {orderTasks.slice(0, 8).map((task) => (
-                      <div key={task.id} className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 hover:bg-gray-100 transition-colors">
+                      <div
+                        key={task.id}
+                        className={cn(
+                          'flex items-center gap-3 p-3 rounded-xl transition-colors',
+                          task.abnormalNote
+                            ? 'bg-danger-50 border border-danger-100'
+                            : 'bg-gray-50 hover:bg-gray-100'
+                        )}
+                      >
                         <div className={cn(
-                          'w-8 h-8 rounded-lg flex items-center justify-center',
+                          'w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0',
                           task.status === 'completed' ? 'bg-success-100 text-success-600' :
                           task.status === 'in-progress' ? 'bg-info-100 text-info-600' : 'bg-gray-200 text-gray-500'
                         )}>
                           {task.status === 'completed' ? <CheckCircle2 className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
                         </div>
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium text-secondary-500">{ORDER_STATUS_LABEL[selectedOrder.status]}</span>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-medium text-secondary-500">{TASK_TYPE_LABEL[task.type]}</span>
                             <StatusBadge type="task-type" value={task.type} />
+                            {task.abnormalNote && (
+                              <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-danger-100 text-danger-700 font-medium">
+                                <AlertTriangle className="w-3 h-3" />
+                                异常
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-gray-500 mt-0.5">
                             计划 {formatTime(task.scheduledAt)}
                             {task.completedAt && ` · 完成 ${formatTime(task.completedAt)}`}
                           </p>
+                          {task.abnormalNote && (
+                            <p className="text-xs text-danger-700 mt-1.5 bg-white/60 p-2 rounded-lg">
+                              <AlertTriangle className="w-3 h-3 inline mr-1" />
+                              {task.abnormalNote}
+                            </p>
+                          )}
+                          {task.notes && !task.abnormalNote && (
+                            <p className="text-xs text-gray-600 mt-1.5">{task.notes}</p>
+                          )}
                         </div>
                         <StatusBadge type="task" value={task.status} />
                       </div>
@@ -688,7 +776,10 @@ export const OrderList = () => {
                       variant="success"
                       fullWidth
                       icon={<CheckCircle2 className="w-4 h-4" />}
-                      onClick={() => updateOrderStatus(selectedOrder.id, 'checked-in')}
+                      onClick={() => {
+                        checkInOrder(selectedOrder.id);
+                        setSelectedOrder({ ...selectedOrder, status: 'checked-in' });
+                      }}
                     >
                       确认入住
                     </Button>
@@ -763,8 +854,19 @@ export const OrderList = () => {
                       value={formData.petName}
                       onChange={(e) => setFormData((p) => ({ ...p, petName: e.target.value }))}
                       placeholder="豆豆"
-                      className="w-full px-4 py-2.5 rounded-xl border-2 border-gray-200 focus:border-primary-400 focus:outline-none text-sm bg-white"
+                      className={cn(
+                        'w-full px-4 py-2.5 rounded-xl border-2 focus:outline-none text-sm bg-white transition-colors',
+                        formErrors.petName
+                          ? 'border-danger-400 focus:border-danger-500 focus:ring-2 focus:ring-danger-100'
+                          : 'border-gray-200 focus:border-primary-400'
+                      )}
                     />
+                    {formErrors.petName && (
+                      <p className="text-xs text-danger-600 mt-1 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" />
+                        {formErrors.petName}
+                      </p>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
@@ -774,8 +876,19 @@ export const OrderList = () => {
                         value={formData.breed}
                         onChange={(e) => setFormData((p) => ({ ...p, breed: e.target.value }))}
                         placeholder="金毛寻回犬"
-                        className="w-full px-4 py-2.5 rounded-xl border-2 border-gray-200 focus:border-primary-400 focus:outline-none text-sm bg-white"
+                        className={cn(
+                          'w-full px-4 py-2.5 rounded-xl border-2 focus:outline-none text-sm bg-white transition-colors',
+                          formErrors.breed
+                            ? 'border-danger-400 focus:border-danger-500'
+                            : 'border-gray-200 focus:border-primary-400'
+                        )}
                       />
+                      {formErrors.breed && (
+                        <p className="text-xs text-danger-600 mt-1 flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3" />
+                          {formErrors.breed}
+                        </p>
+                      )}
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-secondary-500 mb-1.5">年龄</label>
@@ -871,8 +984,19 @@ export const OrderList = () => {
                       value={formData.ownerName}
                       onChange={(e) => setFormData((p) => ({ ...p, ownerName: e.target.value }))}
                       placeholder="张小明"
-                      className="w-full px-4 py-2.5 rounded-xl border-2 border-gray-200 focus:border-primary-400 focus:outline-none text-sm bg-white"
+                      className={cn(
+                        'w-full px-4 py-2.5 rounded-xl border-2 focus:outline-none text-sm bg-white transition-colors',
+                        formErrors.ownerName
+                          ? 'border-danger-400 focus:border-danger-500'
+                          : 'border-gray-200 focus:border-primary-400'
+                      )}
                     />
+                    {formErrors.ownerName && (
+                      <p className="text-xs text-danger-600 mt-1 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" />
+                        {formErrors.ownerName}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-secondary-500 mb-1.5">联系电话 *</label>
@@ -881,8 +1005,19 @@ export const OrderList = () => {
                       value={formData.ownerPhone}
                       onChange={(e) => setFormData((p) => ({ ...p, ownerPhone: e.target.value }))}
                       placeholder="13812345678"
-                      className="w-full px-4 py-2.5 rounded-xl border-2 border-gray-200 focus:border-primary-400 focus:outline-none text-sm bg-white"
+                      className={cn(
+                        'w-full px-4 py-2.5 rounded-xl border-2 focus:outline-none text-sm bg-white transition-colors',
+                        formErrors.ownerPhone
+                          ? 'border-danger-400 focus:border-danger-500'
+                          : 'border-gray-200 focus:border-primary-400'
+                      )}
                     />
+                    {formErrors.ownerPhone && (
+                      <p className="text-xs text-danger-600 mt-1 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" />
+                        {formErrors.ownerPhone}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-secondary-500 mb-1.5">微信号</label>
@@ -909,7 +1044,7 @@ export const OrderList = () => {
             </div>
           ) : (
             <div className="p-5 rounded-2xl bg-gray-50">
-              <label className="block text-sm font-medium text-secondary-500 mb-2">选择宠物</label>
+              <label className="block text-sm font-medium text-secondary-500 mb-2">选择宠物 *</label>
               <div className="grid grid-cols-3 gap-3">
                 {pets.map((pet) => {
                   const petOwner = getOwnerById(pet.ownerId);
@@ -940,6 +1075,12 @@ export const OrderList = () => {
                   );
                 })}
               </div>
+              {formErrors.existingPetId && (
+                <p className="text-xs text-danger-600 mt-2 flex items-center gap-1">
+                  <AlertCircle className="w-3 h-3" />
+                  {formErrors.existingPetId}
+                </p>
+              )}
             </div>
           )}
 
@@ -1013,9 +1154,20 @@ export const OrderList = () => {
                       type="datetime-local"
                       value={formData.checkIn}
                       onChange={(e) => setFormData((p) => ({ ...p, checkIn: e.target.value }))}
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border-2 border-gray-200 focus:border-primary-400 focus:outline-none text-sm bg-white"
+                      className={cn(
+                        'w-full pl-10 pr-4 py-2.5 rounded-xl border-2 focus:outline-none text-sm bg-white transition-colors',
+                        formErrors.checkIn
+                          ? 'border-danger-400 focus:border-danger-500'
+                          : 'border-gray-200 focus:border-primary-400'
+                      )}
                     />
                   </div>
+                  {formErrors.checkIn && (
+                    <p className="text-xs text-danger-600 mt-1 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3" />
+                      {formErrors.checkIn}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-secondary-500 mb-1.5">离店时间</label>
@@ -1025,9 +1177,20 @@ export const OrderList = () => {
                       type="datetime-local"
                       value={formData.checkOut}
                       onChange={(e) => setFormData((p) => ({ ...p, checkOut: e.target.value }))}
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border-2 border-gray-200 focus:border-primary-400 focus:outline-none text-sm bg-white"
+                      className={cn(
+                        'w-full pl-10 pr-4 py-2.5 rounded-xl border-2 focus:outline-none text-sm bg-white transition-colors',
+                        formErrors.checkOut
+                          ? 'border-danger-400 focus:border-danger-500'
+                          : 'border-gray-200 focus:border-primary-400'
+                      )}
                     />
                   </div>
+                  {formErrors.checkOut && (
+                    <p className="text-xs text-danger-600 mt-1 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3" />
+                      {formErrors.checkOut}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-secondary-500 mb-1.5">押金金额</label>
@@ -1108,30 +1271,52 @@ export const OrderList = () => {
                 <div>
                   <label className="flex items-center gap-1.5 text-sm font-medium text-secondary-500 mb-1.5">
                     <MapPin className="w-4 h-4 text-amber-500" />
-                    接宠地址
+                    接宠地址 *
                   </label>
                   <input
                     type="text"
                     value={formData.pickupAddress}
                     onChange={(e) => setFormData((p) => ({ ...p, pickupAddress: e.target.value }))}
                     placeholder="请输入接宠详细地址"
-                    className="w-full px-4 py-2.5 rounded-xl border-2 border-amber-200 focus:border-amber-400 focus:outline-none text-sm bg-white"
+                    className={cn(
+                      'w-full px-4 py-2.5 rounded-xl border-2 focus:outline-none text-sm bg-white transition-colors',
+                      formErrors.pickupAddress
+                        ? 'border-danger-400 focus:border-danger-500'
+                        : 'border-amber-200 focus:border-amber-400'
+                    )}
                   />
+                  {formErrors.pickupAddress && (
+                    <p className="text-xs text-danger-600 mt-1 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3" />
+                      {formErrors.pickupAddress}
+                    </p>
+                  )}
                 </div>
               )}
               {formData.needDropoff && (
                 <div>
                   <label className="flex items-center gap-1.5 text-sm font-medium text-secondary-500 mb-1.5">
                     <MapPin className="w-4 h-4 text-emerald-500" />
-                    送宠地址
+                    送宠地址 *
                   </label>
                   <input
                     type="text"
                     value={formData.dropoffAddress}
                     onChange={(e) => setFormData((p) => ({ ...p, dropoffAddress: e.target.value }))}
                     placeholder="请输入送宠详细地址"
-                    className="w-full px-4 py-2.5 rounded-xl border-2 border-emerald-200 focus:border-emerald-400 focus:outline-none text-sm bg-white"
+                    className={cn(
+                      'w-full px-4 py-2.5 rounded-xl border-2 focus:outline-none text-sm bg-white transition-colors',
+                      formErrors.dropoffAddress
+                        ? 'border-danger-400 focus:border-danger-500'
+                        : 'border-emerald-200 focus:border-emerald-400'
+                    )}
                   />
+                  {formErrors.dropoffAddress && (
+                    <p className="text-xs text-danger-600 mt-1 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3" />
+                      {formErrors.dropoffAddress}
+                    </p>
+                  )}
                 </div>
               )}
             </div>

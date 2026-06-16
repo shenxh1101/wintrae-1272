@@ -56,7 +56,6 @@ export const BillingCenter = () => {
     getTasksByOrder,
     createBilling,
     payBilling,
-    updateOrderStatus,
     calculateBilling,
   } = useAppStore();
 
@@ -128,7 +127,6 @@ export const BillingCenter = () => {
     const billing = billings.find((b) => b.orderId === currentBillingOrderId);
     if (billing) {
       payBilling(billing.id, paymentMethod);
-      updateOrderStatus(currentBillingOrderId, 'completed');
     }
     setPayModalOpen(false);
     setCurrentBillingOrderId(null);

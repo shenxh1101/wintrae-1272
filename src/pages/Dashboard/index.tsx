@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import {
   LogIn,
   Utensils,
@@ -14,6 +14,8 @@ import {
   X,
   Plus,
   Sparkles,
+  Upload,
+  FileImage,
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
@@ -73,29 +75,27 @@ export const Dashboard = () => {
     getOwnerById,
     getRoomById,
     updateTaskStatus,
-    updateRoomStatus,
     setRoomCleaned,
-    addTaskNote,
+    addTaskAbnormalNote,
+    addMessage,
+    addPhoto,
+    checkInOrder,
   } = useAppStore();
 
   const todayTasks = getTodayTasks();
 
   const [selectedTask, setSelectedTask] = useState<ServiceTask | null>(null);
-  const [noteModalOpen, setNoteModalOpen] = useState(false);
-  const [noteContent, setNoteContent] = useState('');
+  const [abnormalModalOpen, setAbnormalModalOpen] = useState(false);
+  const [abnormalContent, setAbnormalContent] = useState('');
+  const [photoModalOpen, setPhotoModalOpen] = useState(false);
+  const [photoCaption, setPhotoCaption] = useState('');
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [messageModalOpen, setMessageModalOpen] = useState(false);
   const [messageContent, setMessageContent] = useState('');
   const [currentOrderId, setCurrentOrderId] = useState<string | null>(null);
-  const addMessage = useAppStore((s) => s.addMessage);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const today = new Date().toDateString();
-  const todayOrders = orders.filter(
-    (o) =>
-      new Date(o.checkIn).toDateString() === today ||
-      new Date(o.checkOut).toDateString() === today ||
-      o.status === 'checked-in' ||
-      o.status === 'in-service'
-  );
 
   const stats = {
     checkIn: orders.filter((o) => new Date(o.checkIn).toDateString() === today).length,
@@ -114,11 +114,34 @@ export const Dashboard = () => {
     setSelectedTask(null);
   };
 
-  const handleSaveNote = () => {
-    if (selectedTask && noteContent.trim()) {
-      addTaskNote(selectedTask.id, noteContent);
-      setNoteContent('');
-      setNoteModalOpen(false);
+  const handleSaveAbnormalNote = () => {
+    if (selectedTask && abnormalContent.trim()) {
+      addTaskAbnormalNote(selectedTask.id, abnormalContent.trim());
+      setAbnormalContent('');
+      setAbnormalModalOpen(false);
+      setSelectedTask({ ...selectedTask, abnormalNote: abnormalContent.trim() });
+    }
+  };
+
+  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setPhotoPreview(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleSavePhoto = () => {
+    if (selectedTask && photoPreview) {
+      addPhoto(selectedTask.orderId, photoPreview, photoCaption || undefined, selectedTask.id);
+      updateTaskStatus(selectedTask.id, 'completed');
+      setPhotoPreview(null);
+      setPhotoCaption('');
+      setPhotoModalOpen(false);
+      setSelectedTask(null);
     }
   };
 
@@ -134,12 +157,16 @@ export const Dashboard = () => {
     const order = getOrderById(task.orderId);
     const pet = order ? getPetById(order.petId) : undefined;
     const room = order ? getRoomById(order.roomId) : undefined;
-    const owner = pet ? getOwnerById(pet.ownerId) : undefined;
 
     return (
       <div
         key={task.id}
-        className="p-3 rounded-xl bg-white/60 backdrop-blur border border-white/80 hover:bg-white hover:shadow-card transition-all duration-200 cursor-pointer group"
+        className={cn(
+          'p-3 rounded-xl backdrop-blur border hover:shadow-card transition-all duration-200 cursor-pointer group',
+          task.abnormalNote
+            ? 'bg-danger-50/80 border-danger-200'
+            : 'bg-white/60 border-white/80 hover:bg-white'
+        )}
         onClick={() => setSelectedTask(task)}
       >
         <div className="flex items-start justify-between gap-2">
@@ -149,6 +176,11 @@ export const Dashboard = () => {
                 {pet?.name || '未知宠物'}
               </span>
               <StatusBadge type="task" value={task.status} />
+              {task.abnormalNote && (
+                <span className="w-5 h-5 rounded-full bg-danger-500 text-white flex items-center justify-center flex-shrink-0">
+                  <AlertTriangle className="w-3 h-3" />
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2 text-xs text-gray-500">
               <Clock className="w-3 h-3" />
@@ -156,9 +188,15 @@ export const Dashboard = () => {
               {room && <span>· 房间 {room.roomNo}</span>}
             </div>
             {task.abnormalNote && (
-              <div className="mt-2 flex items-start gap-1.5 p-2 rounded-lg bg-danger-50 text-danger-700 text-xs">
+              <div className="mt-2 flex items-start gap-1.5 p-2 rounded-lg bg-danger-100/50 text-danger-700 text-xs">
                 <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-                <span>{task.abnormalNote}</span>
+                <span className="line-clamp-2">{task.abnormalNote}</span>
+              </div>
+            )}
+            {task.photoUrl && (
+              <div className="mt-2 flex items-center gap-1.5 p-2 rounded-lg bg-info-50 text-info-700 text-xs">
+                <FileImage className="w-3.5 h-3.5 flex-shrink-0" />
+                <span>已上传照片</span>
               </div>
             )}
           </div>
@@ -226,6 +264,21 @@ export const Dashboard = () => {
                 <p className="text-xs text-gray-500 truncate">{pet.breed}</p>
               </div>
             </div>
+            {occupiedOrder.status === 'pending' && (
+              <Button
+                variant="success"
+                size="sm"
+                fullWidth
+                className="mt-2"
+                icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  checkInOrder(occupiedOrder.id);
+                }}
+              >
+                确认入住
+              </Button>
+            )}
           </div>
         ) : (
           room.status === 'available' && (
@@ -236,7 +289,10 @@ export const Dashboard = () => {
               </span>
               {!room.cleaned && (
                 <button
-                  onClick={() => setRoomCleaned(room.id, true)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRoomCleaned(room.id, true);
+                  }}
                   className="text-xs px-2 py-1 rounded-lg bg-white text-success-700 hover:bg-success-600 hover:text-white transition-colors shadow-sm"
                 >
                   标记清洁
@@ -249,7 +305,10 @@ export const Dashboard = () => {
         {room.status === 'cleaning' && (
           <div className="pt-2 border-t border-black/5">
             <button
-              onClick={() => setRoomCleaned(room.id, true)}
+              onClick={(e) => {
+                e.stopPropagation();
+                setRoomCleaned(room.id, true);
+              }}
               className="w-full text-xs py-1.5 rounded-lg bg-white text-info-700 hover:bg-info-600 hover:text-white transition-colors shadow-sm font-medium"
             >
               完成清洁
@@ -393,6 +452,11 @@ export const Dashboard = () => {
                   <div className="flex items-center gap-2 mb-1">
                     <h4 className="text-lg font-bold text-secondary-500">{pet?.name}</h4>
                     <StatusBadge type="task-type" value={selectedTask.type} />
+                    {selectedTask.abnormalNote && (
+                      <span className="w-6 h-6 rounded-full bg-danger-500 text-white flex items-center justify-center">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                      </span>
+                    )}
                   </div>
                   <p className="text-sm text-gray-500">
                     {pet?.breed} · {pet?.age}岁 · 房间 {room?.roomNo}
@@ -433,6 +497,20 @@ export const Dashboard = () => {
                 </div>
               )}
 
+              {selectedTask.photoUrl && (
+                <div className="p-4 rounded-xl bg-info-50 border border-info-100">
+                  <p className="text-xs text-info-600 mb-2 font-medium flex items-center gap-1">
+                    <CameraIcon className="w-3.5 h-3.5" />
+                    已上传照片
+                  </p>
+                  <img
+                    src={selectedTask.photoUrl}
+                    alt="任务照片"
+                    className="w-full max-h-48 object-cover rounded-lg"
+                  />
+                </div>
+              )}
+
               {order?.notes && (
                 <div className="p-4 rounded-xl bg-primary-50 border border-primary-100">
                   <p className="text-xs text-primary-600 mb-1 font-medium">特殊要求</p>
@@ -463,28 +541,30 @@ export const Dashboard = () => {
                 </div>
               )}
 
-              <div className="flex items-center gap-3 pt-2">
+              <div className="flex items-center gap-3 pt-2 flex-wrap">
                 <Button
                   variant="primary"
-                  fullWidth
                   icon={<CheckCircle2 className="w-4 h-4" />}
                   onClick={() => handleCompleteTask(selectedTask)}
                 >
                   标记完成
                 </Button>
                 <Button
-                  variant="outline"
-                  fullWidth
+                  variant="danger"
                   icon={<AlertTriangle className="w-4 h-4" />}
-                  onClick={() => setNoteModalOpen(true)}
+                  onClick={() => setAbnormalModalOpen(true)}
                 >
-                  异常备注
+                  {selectedTask.abnormalNote ? '修改异常' : '异常备注'}
                 </Button>
-                <Button
-                  variant="secondary"
-                  size="md"
-                  icon={<CameraIcon className="w-4 h-4" />}
-                ></Button>
+                {selectedTask.type === 'photo' && (
+                  <Button
+                    variant="secondary"
+                    icon={<CameraIcon className="w-4 h-4" />}
+                    onClick={() => setPhotoModalOpen(true)}
+                  >
+                    {selectedTask.photoUrl ? '重新拍照' : '上传照片'}
+                  </Button>
+                )}
               </div>
             </div>
           );
@@ -492,29 +572,46 @@ export const Dashboard = () => {
       </Modal>
 
       <Modal
-        isOpen={noteModalOpen}
-        onClose={() => setNoteModalOpen(false)}
+        isOpen={abnormalModalOpen}
+        onClose={() => setAbnormalModalOpen(false)}
         title="记录异常情况"
         size="sm"
       >
         <div className="p-6 space-y-4">
+          <div className="p-4 rounded-xl bg-danger-50 border border-danger-200">
+            <p className="text-sm text-danger-700 flex items-start gap-2">
+              <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+              <span>异常记录会在任务卡片、订单详情和服务任务看板中显著标记，方便交接班跟进处理。</span>
+            </p>
+          </div>
           <div>
             <label className="block text-sm font-medium text-secondary-500 mb-2">
               异常描述
             </label>
             <textarea
-              value={noteContent}
-              onChange={(e) => setNoteContent(e.target.value)}
+              value={abnormalContent}
+              onChange={(e) => setAbnormalContent(e.target.value)}
               placeholder="请详细描述异常情况，如宠物状态异常、身体不适、不进食等..."
               rows={4}
-              className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 focus:border-primary-400 focus:outline-none text-sm resize-none transition-colors"
+              className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 focus:border-danger-400 focus:outline-none text-sm resize-none transition-colors"
             />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {['食欲不振', '精神萎靡', '呕吐', '腹泻', '不配合遛弯', '有攻击性倾向'].map((t) => (
+              <button
+                key={t}
+                onClick={() => setAbnormalContent((prev) => (prev ? prev + '，' : '') + t)}
+                className="text-xs px-3 py-1.5 rounded-full bg-danger-50 text-danger-700 hover:bg-danger-100 transition-colors border border-danger-200"
+              >
+                + {t}
+              </button>
+            ))}
           </div>
           <div className="flex gap-3">
             <Button
               variant="ghost"
               fullWidth
-              onClick={() => setNoteModalOpen(false)}
+              onClick={() => setAbnormalModalOpen(false)}
             >
               取消
             </Button>
@@ -522,9 +619,104 @@ export const Dashboard = () => {
               variant="danger"
               fullWidth
               icon={<Plus className="w-4 h-4" />}
-              onClick={handleSaveNote}
+              onClick={handleSaveAbnormalNote}
+              disabled={!abnormalContent.trim()}
             >
-              保存记录
+              保存异常记录
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={photoModalOpen}
+        onClose={() => {
+          setPhotoModalOpen(false);
+          setPhotoPreview(null);
+          setPhotoCaption('');
+        }}
+        title="上传宠物照片"
+        size="md"
+      >
+        <div className="p-6 space-y-4">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handlePhotoSelect}
+            className="hidden"
+          />
+          {photoPreview ? (
+            <div className="relative rounded-2xl overflow-hidden border-2 border-gray-200">
+              <img
+                src={photoPreview}
+                alt="预览"
+                className="w-full max-h-64 object-cover"
+              />
+              <button
+                onClick={() => setPhotoPreview(null)}
+                className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/50 text-white flex items-center justify-center hover:bg-black/70 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full py-16 rounded-2xl border-2 border-dashed border-gray-300 hover:border-primary-400 hover:bg-primary-50 transition-all flex flex-col items-center justify-center gap-3 text-gray-500 hover:text-primary-600"
+            >
+              <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center">
+                <Upload className="w-8 h-8" />
+              </div>
+              <div className="text-center">
+                <p className="font-medium">点击选择图片</p>
+                <p className="text-xs text-gray-400 mt-1">支持 JPG、PNG 格式</p>
+              </div>
+            </button>
+          )}
+          <div>
+            <label className="block text-sm font-medium text-secondary-500 mb-2">
+              照片说明
+            </label>
+            <input
+              type="text"
+              value={photoCaption}
+              onChange={(e) => setPhotoCaption(e.target.value)}
+              placeholder="例如：今天在院子里晒太阳~"
+              className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 focus:border-primary-400 focus:outline-none text-sm transition-colors"
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {['用餐照片', '遛弯照片', '玩耍照片', '休息照片', '萌照'].map((t) => (
+              <button
+                key={t}
+                onClick={() => setPhotoCaption(t)}
+                className="text-xs px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 hover:bg-primary-100 hover:text-primary-700 transition-colors"
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-3 pt-2">
+            <Button
+              variant="ghost"
+              fullWidth
+              onClick={() => {
+                setPhotoModalOpen(false);
+                setPhotoPreview(null);
+                setPhotoCaption('');
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              fullWidth
+              icon={<CameraIcon className="w-4 h-4" />}
+              onClick={handleSavePhoto}
+              disabled={!photoPreview}
+            >
+              上传并完成任务
             </Button>
           </div>
         </div>
@@ -573,6 +765,7 @@ export const Dashboard = () => {
               fullWidth
               icon={<Send className="w-4 h-4" />}
               onClick={handleSendMessage}
+              disabled={!messageContent.trim()}
             >
               发送消息
             </Button>
