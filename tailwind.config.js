@@ -1,0 +1,120 @@
+/** @type {import('tailwindcss').Config} */
+
+export default {
+  darkMode: "class",
+  content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
+  theme: {
+    container: {
+      center: true,
+    },
+    extend: {
+      colors: {
+        primary: {
+          50: "#FFF4EC",
+          100: "#FFE6D3",
+          200: "#FFCDA8",
+          300: "#FFB37D",
+          400: "#FF9A52",
+          500: "#FF8A3D",
+          600: "#F56D1A",
+          700: "#D4560A",
+          800: "#A84308",
+          900: "#7C3206",
+        },
+        secondary: {
+          50: "#EDF2F5",
+          100: "#D4DEE5",
+          200: "#A9BECA",
+          300: "#7E9EB0",
+          400: "#537E96",
+          500: "#2D4A5E",
+          600: "#253E4F",
+          700: "#1D313F",
+          800: "#16252F",
+          900: "#0E181F",
+        },
+        success: {
+          50: "#EDFBF5",
+          100: "#CFF5E2",
+          200: "#9FEBC5",
+          300: "#6FE1A8",
+          400: "#5ED3A5",
+          500: "#3FC18A",
+          600: "#2EA06E",
+          700: "#227953",
+          800: "#175237",
+          900: "#0D2B1C",
+        },
+        danger: {
+          50: "#FFF0F0",
+          100: "#FFD6D6",
+          200: "#FFADAD",
+          300: "#FF8585",
+          400: "#FF6B6B",
+          500: "#FF5252",
+          600: "#E53935",
+          700: "#C62828",
+          800: "#B71C1C",
+          900: "#7F0000",
+        },
+        info: {
+          50: "#EBF5FF",
+          100: "#CCE4FF",
+          200: "#99CAFF",
+          300: "#66B0FF",
+          400: "#4DABF7",
+          500: "#339AF0",
+          600: "#1C7ED6",
+          700: "#1971C2",
+          800: "#1864AB",
+          900: "#1971C2",
+        },
+      },
+      fontFamily: {
+        sans: [
+          "PingFang SC",
+          "Noto Sans SC",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "Segoe UI",
+          "sans-serif",
+        ],
+      },
+      boxShadow: {
+        card: "0 2px 8px rgba(0, 0, 0, 0.06)",
+        "card-hover": "0 8px 24px rgba(0, 0, 0, 0.1)",
+        popover: "0 12px 32px rgba(0, 0, 0, 0.12)",
+      },
+      borderRadius: {
+        lg: "12px",
+        xl: "16px",
+        "2xl": "20px",
+      },
+      animation: {
+        "fade-in-up": "fadeInUp 0.4s ease-out",
+        "fade-in": "fadeIn 0.3s ease-out",
+        "scale-in": "scaleIn 0.25s ease-out",
+        "pulse-soft": "pulseSoft 2s ease-in-out infinite",
+      },
+      keyframes: {
+        fadeInUp: {
+          "0%": { opacity: "0", transform: "translateY(12px)" },
+          "100%": { opacity: "1", transform: "translateY(0)" },
+        },
+        fadeIn: {
+          "0%": { opacity: "0" },
+          "100%": { opacity: "1" },
+        },
+        scaleIn: {
+          "0%": { opacity: "0", transform: "scale(0.95)" },
+          "100%": { opacity: "1", transform: "scale(1)" },
+        },
+        pulseSoft: {
+          "0%, 100%": { opacity: "1" },
+          "50%": { opacity: "0.6" },
+        },
+      },
+    },
+  },
+  plugins: [],
+};
